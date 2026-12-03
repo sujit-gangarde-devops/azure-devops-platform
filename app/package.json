@@ -1,0 +1,14 @@
+{
+  "name": "devops-app",
+  "version": "1.0.0",
+  "description": "Sample Node.js app deployed to AKS through a Jenkins CI/CD pipeline",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "prom-client": "^15.1.3"
+  }
+}

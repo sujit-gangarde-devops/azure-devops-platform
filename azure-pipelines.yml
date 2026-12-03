@@ -1,0 +1,104 @@
+# Azure DevOps multi-stage YAML pipeline for the container app
+# Build & test -> Trivy scan -> push to ACR -> deploy to AKS (dev, then prod with approval)
+#
+# One-time setup in Azure DevOps (Project settings -> Service connections):
+#   azure-rm-connection : Azure Resource Manager (workload identity federation), scope = resource group
+#   acr-connection      : Docker Registry -> Azure Container Registry
+# Pipelines -> Environments: create "dev" and "prod"; add an Approval check on "prod".
+# Pipelines -> Library: variable group "aks-dev" with ACR_LOGIN_SERVER, RESOURCE_GROUP, AKS_CLUSTER
+#   (values from terraform output).
+
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [app/*, Dockerfile, helm/*, azure-pipelines.yml]
+
+pr:
+  branches:
+    include: [main]
+
+variables:
+  - group: aks-dev
+  - name: imageRepository
+    value: devops-app
+  - name: tag
+    value: $(Build.BuildId)
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Build
+    displayName: Build, test and scan
+    jobs:
+      - job: BuildJob
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: "20.x"
+
+          - script: |
+              cd app
+              npm ci
+              npm test
+            displayName: Unit tests
+
+          - task: Docker@2
+            displayName: Build image
+            inputs:
+              command: build
+              containerRegistry: acr-connection
+              repository: $(imageRepository)
+              dockerfile: Dockerfile
+              tags: $(tag)
+
+          - script: |
+              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b ./bin
+              ./bin/trivy image --no-progress --severity HIGH,CRITICAL --exit-code 0 $(ACR_LOGIN_SERVER)/$(imageRepository):$(tag)
+              ./bin/trivy image --no-progress --severity CRITICAL --ignore-unfixed --exit-code 1 $(ACR_LOGIN_SERVER)/$(imageRepository):$(tag)
+            displayName: Trivy image scan
+
+          - task: Docker@2
+            displayName: Push image to ACR
+            condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+            inputs:
+              command: push
+              containerRegistry: acr-connection
+              repository: $(imageRepository)
+              tags: $(tag)
+
+          - publish: helm
+            artifact: helm-chart
+            condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+
+  - stage: DeployDev
+    displayName: Deploy to dev
+    dependsOn: Build
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - deployment: DeployDev
+        environment: dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: pipelines/templates/helm-deploy.yml
+                  parameters:
+                    releaseName: devops-app
+                    namespace: devops-app-dev
+
+  - stage: DeployProd
+    displayName: Deploy to prod (manual approval)
+    dependsOn: DeployDev
+    jobs:
+      - deployment: DeployProd
+        environment: prod   # Approval check configured on this environment
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: pipelines/templates/helm-deploy.yml
+                  parameters:
+                    releaseName: devops-app
+                    namespace: devops-app-prod

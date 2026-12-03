@@ -1,0 +1,26 @@
+# Example alert rules for the app. Apply with: kubectl apply -f monitoring/app-alerts.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: devops-app-alerts
+  namespace: devops-app
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: devops-app
+      rules:
+        - alert: DevopsAppDown
+          expr: absent(up{job="devops-app"} == 1)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "devops-app has no healthy targets for 2 minutes"
+        - alert: DevopsAppHighMemory
+          expr: sum(container_memory_working_set_bytes{namespace="devops-app", container="devops-app"}) by (pod) > 100 * 1024 * 1024
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.pod }} is using more than 100Mi memory"

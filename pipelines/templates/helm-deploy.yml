@@ -1,0 +1,28 @@
+# Reusable deploy steps (YAML template): Helm upgrade to AKS, then verify the rollout.
+parameters:
+  - name: releaseName
+    type: string
+  - name: namespace
+    type: string
+
+steps:
+  - task: HelmInstaller@1
+    inputs:
+      helmVersionToInstall: latest
+
+  - task: AzureCLI@2
+    displayName: Helm deploy to AKS
+    inputs:
+      azureSubscription: azure-rm-connection
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        az aks get-credentials -g $(RESOURCE_GROUP) -n $(AKS_CLUSTER) --overwrite-existing
+        az aks install-cli --only-show-errors >/dev/null 2>&1 || true
+        helm upgrade --install ${{ parameters.releaseName }} $(Pipeline.Workspace)/helm-chart/devops-app \
+          --namespace ${{ parameters.namespace }} --create-namespace \
+          --set image.repository=$(ACR_LOGIN_SERVER)/$(imageRepository) \
+          --set image.tag=$(tag) \
+          --wait --timeout 5m
+        kubectl rollout status deployment/${{ parameters.releaseName }} -n ${{ parameters.namespace }} --timeout=120s || \
+          (helm rollback ${{ parameters.releaseName }} -n ${{ parameters.namespace }} && exit 1)

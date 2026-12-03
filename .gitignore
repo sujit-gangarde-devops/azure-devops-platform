@@ -1,0 +1,16 @@
+!*.tfvars.example
+*.log
+*.retry
+*.tfstate
+*.tfstate.*
+*.tfvars
+.env
+.terraform.lock.hcl.bak
+.terraform/
+ansible/inventory/*.ini
+backend.hcl
+crash.log
+node_modules/
+sp-credentials.json
+tfplan
+tfplan.txt

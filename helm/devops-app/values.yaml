@@ -1,0 +1,25 @@
+replicaCount: 2
+
+image:
+  repository: sujitdevopsacr.azurecr.io/devops-app   # overridden by Jenkins
+  tag: latest                                       # overridden by Jenkins (build number)
+  pullPolicy: IfNotPresent
+
+containerPort: 3000
+
+service:
+  type: LoadBalancer   # gives a public IP on AKS; use ClusterIP + Ingress in real projects
+  port: 80
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+serviceMonitor:
+  enabled: true
+  releaseLabel: monitoring   # must match the kube-prometheus-stack release name
+  interval: 30s
